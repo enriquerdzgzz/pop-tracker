@@ -1,24 +1,28 @@
 'use client';
 import { useState, useMemo, forwardRef, useImperativeHandle, useEffect } from 'react';
 import { ATK, PTK, GOLD, GREEN, RED, fmtM, fmtK, fmtF, fmtPct, COMP_DATA, POOL_CFG, PTK_POOL, ATK_POOLS, PTK_POOLS, MONTHS } from '@/lib/static-data';
+import { SUBTYPE_TO_TIP } from '@/lib/typology-mapping';
 
-const Simulator = forwardRef(function Simulator({ allTyps, atkUnits, ptkUnits, forcedTab, edmOn = true, readOnly = false, initialState }, ref) {
+const snap05 = v => Math.round(v * 2) / 2;
+
+const Simulator = forwardRef(function Simulator({ allTyps, atkUnits, ptkUnits, forcedTab, edmOn = true, readOnly = false, initialState, edmMeta }, ref) {
   const [tab, setTab] = useState(forcedTab || 'jalon');
   useEffect(() => { if (forcedTab) setTab(forcedTab); }, [forcedTab]);
   const [capiTab, setCapiTab] = useState('atk');
 
   // ── State ─────────────────────────────────────────────────────────────────
   const [jalones, setJalones] = useState(() => initialState?.jalones || Object.fromEntries(allTyps.map(t => [t.id, t.defJ])));
-  const [incVtas, setIncVtas] = useState(() => initialState?.incVtas || Object.fromEntries(allTyps.map(t => [t.id, t.incVta])));
-  const setJ = (id, v) => { const n = parseFloat(v); if (!isNaN(n) && n >= 0 && n <= 25) setJalones(p => ({ ...p, [id]: n })); };
-  const setIV = (id, v) => { const n = parseFloat(v); if (!isNaN(n) && n >= 0 && n <= 5) setIncVtas(p => ({ ...p, [id]: n })); };
-  const resetJ = () => { setJalones(Object.fromEntries(allTyps.map(t => [t.id, t.defJ]))); setIncVtas(Object.fromEntries(allTyps.map(t => [t.id, t.incVta]))); };
+  const [incN, setIncN] = useState(() => {
+    if (initialState?.incN) return initialState.incN;
+    if (initialState?.incVtas) return Object.fromEntries(Object.entries(initialState.incVtas).map(([id, v]) => [id, v >= 1.0 ? 1 : v >= 0.5 ? 2 : 999]));
+    return Object.fromEntries(allTyps.map(t => [t.id, t.proj === 'ÁTIKO' ? 1 : 2]));
+  });
+  const setJ = (id, v) => { const n = snap05(parseFloat(v)); if (!isNaN(n) && n >= 0 && n <= 25) setJalones(p => ({ ...p, [id]: n })); };
+  const resetJ = () => { setJalones(Object.fromEntries(allTyps.map(t => [t.id, t.defJ]))); setIncN(Object.fromEntries(allTyps.map(t => [t.id, t.proj === 'ÁTIKO' ? 1 : 2]))); };
 
   const [soldUnits, setSoldUnits] = useState(() => new Set(initialState?.soldUnitsAtk || []));
-  const [capiIncs, setCapiIncs] = useState(() => initialState?.capiIncs || { A: 1, D: 1, C: 1.5, B: 2 });
   const toggleSold = (u) => setSoldUnits(p => { const n = new Set(p); n.has(u) ? n.delete(u) : n.add(u); return n; });
   const [soldPtk, setSoldPtk] = useState(() => new Set(initialState?.soldUnitsPtk || []));
-  const [ptkIncs, setPtkIncs] = useState(() => initialState?.ptkIncs || { A: 0.5, B: 0.5, C: 0.5, D: 0.5 });
   const toggleSoldPtk = (u) => setSoldPtk(p => { const n = new Set(p); n.has(u) ? n.delete(u) : n.add(u); return n; });
 
   const [pubPricing, setPubPricing] = useState(() => {
@@ -55,7 +59,7 @@ const Simulator = forwardRef(function Simulator({ allTyps, atkUnits, ptkUnits, f
 
   useImperativeHandle(ref, () => ({
     getState: () => ({
-      jalones, incVtas, capiIncs, ptkIncs, pubPricing, mkt, plInputs,
+      jalones, incN, pubPricing, mkt, plInputs,
       soldUnitsAtk: [...soldUnits],
       soldUnitsPtk: [...soldPtk],
       priceSnapshot: Object.fromEntries(allTyps.map(t => {
@@ -65,21 +69,32 @@ const Simulator = forwardRef(function Simulator({ allTyps, atkUnits, ptkUnits, f
         return [t.id, Math.round(((nMin / t.m2) + (nMax / t.m2)) / 2)];
       })),
     }),
+    resetJalones: () => {
+      setJalones(Object.fromEntries(allTyps.map(t => [t.id, 0])));
+      setIncN(Object.fromEntries(allTyps.map(t => [t.id, t.proj === 'ÁTIKO' ? 1 : 2])));
+    },
   }));
   const setPl = (f, v) => { const n = parseFloat(v); setPlInputs(p => ({ ...p, [f]: isNaN(n) ? v : n })); };
 
   // ── Computed ──────────────────────────────────────────────────────────────
   const typs = useMemo(() => allTyps.map(t => {
-    const j = jalones[t.id] / 100, iv = incVtas[t.id] / 100;
+    const j = jalones[t.id] / 100;
+    const N = incN[t.id] || 999;
     const nMin = Math.round(t.baseMin * (1 + j)), nMax = Math.round(t.baseMax * (1 + j));
     const bAvg = (t.baseMin + t.baseMax) / 2, nAvg = (nMin + nMax) / 2;
     const bRev = Math.round(bAvg * t.uds);
     const jRev = Math.round(nAvg * t.uds), jInc = jRev - bRev;
-    let fRev = 0; for (let i = 0; i < t.uds; i++) fRev += nAvg * Math.pow(1 + iv, i); fRev = Math.round(fRev);
+    let fRev = 0;
+    for (let i = 0; i < t.uds; i++) { const bumps = N >= 999 ? 0 : Math.floor(i / N); fRev += nAvg * (1 + bumps * 0.005); }
+    fRev = Math.round(fRev);
     const fInc = fRev - bRev, ivRev = fRev - jRev;
-    const lastP = Math.round(nMax * Math.pow(1 + iv, t.uds - 1));
-    return { ...t, j: jalones[t.id], iv: incVtas[t.id], nMin, nMax, bRev, jRev, jInc, fRev, fInc, ivRev, lastP, pm2Min: Math.round(nMin / t.m2), pm2Max: Math.round(nMax / t.m2) };
-  }), [allTyps, jalones, incVtas]);
+    const lastBumps = N >= 999 ? 0 : Math.floor(Math.max(0, t.uds - 1) / N);
+    const lastP = Math.round(nMax * (1 + lastBumps * 0.005));
+    const soldFromCapi = t.totOrig - t.uds;
+    const appliedBumps = N >= 999 ? 0 : Math.floor(soldFromCapi / N);
+    const appliedPct = appliedBumps * 0.5;
+    return { ...t, j: jalones[t.id], N, nMin, nMax, bRev, jRev, jInc, fRev, fInc, ivRev, lastP, pm2Min: Math.round(nMin / t.m2), pm2Max: Math.round(nMax / t.m2), soldFromCapi, appliedBumps, appliedPct };
+  }), [allTyps, jalones, incN]);
 
   const fin = useMemo(() => {
     const tm = mkt.tasaCred / 12 / 100;
@@ -178,27 +193,27 @@ const Simulator = forwardRef(function Simulator({ allTyps, atkUnits, ptkUnits, f
     const pools = { A: [], D: [], C: [], B: [] }; atkUnits.forEach(u => pools[u.t]?.push(u));
     let tL = 0, tI = 0; const pr = {};
     Object.entries(pools).forEach(([type, units]) => {
-      const r = capiIncs[type] / 100; let sc = 0;
-      const proc = units.map(u => { const isSold = soldUnits.has(u.u); const p = Math.round(u.l * Math.pow(1 + r, sc)); if (isSold) sc++; return { ...u, pi: p, isSold }; });
+      const tipId = SUBTYPE_TO_TIP.ATK[type]; const N = incN[tipId] || 999; let sc = 0;
+      const proc = units.map(u => { const isSold = soldUnits.has(u.u); const bumps = N >= 999 ? 0 : Math.floor(sc / N); const p = Math.round(u.l * (1 + bumps * 0.005)); if (isSold) sc++; return { ...u, pi: p, isSold }; });
       const l = units.reduce((a, u) => a + u.l, 0), wi = proc.reduce((a, u) => a + u.pi, 0);
       tL += l; tI += wi;
-      pr[type] = { units: proc, lista: l, withInc: wi, inc: wi - l, soldN: proc.filter(u => u.isSold).length, total: units.length };
+      pr[type] = { units: proc, lista: l, withInc: wi, inc: wi - l, soldN: proc.filter(u => u.isSold).length, total: units.length, N };
     });
     return { pools: pr, tL, tI, tInc: tI - tL, tSold: soldUnits.size };
-  }, [atkUnits, soldUnits, capiIncs]);
+  }, [atkUnits, soldUnits, incN]);
 
   const capiPtk = useMemo(() => {
     const pools = { A: [], B: [], C: [], D: [] }; ptkUnits.forEach(u => pools[u.t]?.push(u));
     let tL = 0, tI = 0; const pr = {};
     Object.entries(pools).forEach(([type, units]) => {
-      const r = (ptkIncs[type] || 0.5) / 100; let sc = 0;
-      const proc = units.map(u => { const isSold = soldPtk.has(u.u); const p = Math.round(u.l * Math.pow(1 + r, sc)); if (isSold) sc++; return { ...u, pi: p, isSold }; });
+      const tipId = SUBTYPE_TO_TIP.PTK[type]; const N = incN[tipId] || 999; let sc = 0;
+      const proc = units.map(u => { const isSold = soldPtk.has(u.u); const bumps = N >= 999 ? 0 : Math.floor(sc / N); const p = Math.round(u.l * (1 + bumps * 0.005)); if (isSold) sc++; return { ...u, pi: p, isSold }; });
       const l = units.reduce((a, u) => a + u.l, 0), wi = proc.reduce((a, u) => a + u.pi, 0);
       tL += l; tI += wi;
-      pr[type] = { units: proc, lista: l, withInc: wi, inc: wi - l, soldN: proc.filter(u => u.isSold).length, total: units.length };
+      pr[type] = { units: proc, lista: l, withInc: wi, inc: wi - l, soldN: proc.filter(u => u.isSold).length, total: units.length, N };
     });
     return { pools: pr, tL, tI, tInc: tI - tL, tSold: soldPtk.size };
-  }, [ptkUnits, soldPtk, ptkIncs]);
+  }, [ptkUnits, soldPtk, incN]);
 
   // P&L
   const pl = useMemo(() => {
@@ -252,7 +267,6 @@ const Simulator = forwardRef(function Simulator({ allTyps, atkUnits, ptkUnits, f
     { id: 'capi', label: 'CAPI Modelo', color: ATK },
     { id: 'pnl', label: 'P&L + Cobranza', color: GREEN },
     { id: 'mercado', label: 'Inputs Mercado', color: '#3B82F6' },
-    { id: 'historico', label: 'Historico', color: '#64748B' },
   ];
 
   // ── RENDER ────────────────────────────────────────────────────────────────
@@ -335,16 +349,22 @@ const Simulator = forwardRef(function Simulator({ allTyps, atkUnits, ptkUnits, f
                     <div className="flex items-center gap-1">
                       <span className="text-[8px] w-[35px]" style={{ color }}>Jalon</span>
                       <input type="range" min="0" max="20" step="0.5" value={jalones[t.id]} onChange={e => setJ(t.id, e.target.value)} className="flex-1" style={{ accentColor: color }} />
-                      <input type="number" min="0" max="20" step="0.5" value={jalones[t.id]} onChange={e => setJ(t.id, e.target.value)}
+                      <input type="number" min="0" max="20" step="0.5" value={jalones[t.id].toFixed(1)} onChange={e => setJ(t.id, e.target.value)}
+                        onBlur={e => { const v = snap05(parseFloat(e.target.value)); if (!isNaN(v)) setJ(t.id, v); }}
                         className="w-12 bg-[#1E293B] rounded text-xs font-bold font-mono p-0.5 text-center" style={{ border: `1px solid ${color}55`, color }} />
                       <span className="text-[8px] text-[#64748B]">%</span>
                     </div>
                     <div className="flex items-center gap-1">
                       <span className="text-[8px] text-[#60A5FA] w-[35px]">Inc/V</span>
-                      <input type="range" min="0" max="3" step="0.1" value={incVtas[t.id]} onChange={e => setIV(t.id, e.target.value)} className="flex-1" style={{ accentColor: '#60A5FA' }} />
-                      <input type="number" min="0" max="5" step="0.1" value={incVtas[t.id]} onChange={e => setIV(t.id, e.target.value)}
-                        className="w-12 bg-[#1E293B] rounded text-xs font-bold font-mono p-0.5 text-center border-[#60A5FA55] text-[#60A5FA]" style={{ border: '1px solid #60A5FA55' }} />
-                      <span className="text-[8px] text-[#64748B]">%</span>
+                      <div className="flex gap-[2px] flex-1">
+                        {[1, 2, 3, 4, 5, 999].map(n => (
+                          <button key={n} onClick={() => setIncN(p => ({ ...p, [t.id]: n }))}
+                            className="flex-1 text-[8px] font-bold rounded py-0.5 border-none cursor-pointer"
+                            style={{ background: (incN[t.id] || 999) === n ? '#60A5FA' : '#0F172A', color: (incN[t.id] || 999) === n ? '#0F172A' : '#64748B' }}>
+                            {n >= 999 ? '∞' : n}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
                   <div className="flex gap-1.5 text-[9px] font-mono flex-wrap">
@@ -352,6 +372,9 @@ const Simulator = forwardRef(function Simulator({ allTyps, atkUnits, ptkUnits, f
                     <span style={{ color: GOLD }}>Jalon:{fmtF(t.nMin)}</span>
                     <span className="text-[#60A5FA]">Ultima:{fmtF(t.lastP)}</span>
                     <span className="font-bold" style={{ color: GREEN }}>Rev:{fmtM(t.fRev)}</span>
+                  </div>
+                  <div className="text-[8px] text-[#64748B] mt-0.5">
+                    {t.soldFromCapi} vtas CAPI → cada {t.N >= 999 ? '∞' : t.N} vta +0.5% → +{t.appliedPct.toFixed(1)}% aplicado
                   </div>
                 </div>)}
               </div>;
@@ -367,6 +390,48 @@ const Simulator = forwardRef(function Simulator({ allTyps, atkUnits, ptkUnits, f
             ].map((k, i) => <div key={i} className="text-center"><div className="text-[8px] text-[#64748B]">{k.l}</div><div className="text-sm font-bold font-mono" style={{ color: k.c }}>{k.v}</div></div>)}
           </div>
         </div>
+
+        {/* WIDGET TRACKING */}
+        {['ÁTIKO', 'PÓRTIKO'].map(proj => {
+          const pts2 = typs.filter(t => t.proj === proj); const wc = proj === 'ÁTIKO' ? ATK : PTK;
+          const metaTotal = pts2.reduce((a, t) => a + ((t.baseMin + t.baseMax) / 2) * t.totOrig, 0);
+          const vendidoReal = pts2.reduce((a, t) => a + (t.soldTotal || 0), 0);
+          const baseAvgSold = pts2.reduce((a, t) => { const avg = (t.baseMin + t.baseMax) / 2; return a + avg * (t.soldCount || 0); }, 0);
+          const delta = vendidoReal - baseAvgSold;
+          const dispCount = pts2.reduce((a, t) => a + t.uds, 0);
+          const soldCount = pts2.reduce((a, t) => a + (t.soldCount || 0), 0);
+          const absRate = fin[proj === 'ÁTIKO' ? 'aR' : 'pR'];
+          const estMeses = absRate > 0 ? Math.ceil(dispCount / absRate) : null;
+          return <div key={proj} className="bg-[#1E293B] rounded-xl p-3 mb-2" style={{ borderLeft: `4px solid ${wc}` }}>
+            <div className="text-[10px] font-bold mb-2" style={{ color: wc }}>{proj} — TRACKING</div>
+            <div className="grid grid-cols-4 gap-2">
+              <div className="bg-[#0F172A] rounded-lg p-2 text-center">
+                <div className="text-[7px] text-[#64748B] font-semibold">META TOTAL</div>
+                <div className="text-sm font-bold font-mono text-[#CBD5E1]">{fmtM(metaTotal)}</div>
+              </div>
+              <div className="bg-[#0F172A] rounded-lg p-2 text-center">
+                <div className="text-[7px] text-[#64748B] font-semibold">VENDIDO REAL</div>
+                <div className="text-sm font-bold font-mono" style={{ color: wc }}>{fmtM(vendidoReal)}</div>
+              </div>
+              <div className="bg-[#0F172A] rounded-lg p-2 text-center">
+                <div className="text-[7px] text-[#64748B] font-semibold">DELTA ACUM</div>
+                <div className="text-sm font-bold font-mono" style={{ color: delta >= 0 ? GREEN : RED }}>
+                  {delta >= 0 ? '+' : ''}{fmtM(delta)}
+                </div>
+                <div className="text-[7px]" style={{ color: delta >= 0 ? GREEN : RED }}>
+                  {delta >= 0 ? 'arriba' : 'bajo'} del baseline
+                </div>
+              </div>
+              <div className="bg-[#0F172A] rounded-lg p-2 text-center">
+                <div className="text-[7px] text-[#64748B] font-semibold">VELOCIDAD</div>
+                <div className="text-sm font-bold font-mono text-[#60A5FA]">{absRate > 0 ? absRate.toFixed(1) : '—'} u/m</div>
+                <div className="text-[7px] text-[#64748B]">
+                  {estMeses ? `~${estMeses}m cierre · ` : ''}{soldCount} vendidas
+                </div>
+              </div>
+            </div>
+          </div>;
+        })}
 
         {/* GANTT */}
         <div className="bg-[#1E293B] rounded-xl relative overflow-hidden mb-3.5" style={{ padding: '14px 14px 40px 150px' }}>
@@ -487,13 +552,18 @@ const Simulator = forwardRef(function Simulator({ allTyps, atkUnits, ptkUnits, f
           </div>
           <div className="bg-[#1E293B] rounded-lg p-2.5 mb-2.5">
             <div className="flex gap-3 flex-wrap items-center">
-              {Object.entries(POOL_CFG).map(([t, cfg]) =>
-                <div key={t} className="flex items-center gap-1 text-[10px]">
-                  <div className="w-2 h-2 rounded-sm" style={{ background: cfg.c }} /><span className="text-[#CBD5E1]">{cfg.l}</span>
-                  <input type="number" min="0" max="5" step="0.1" value={capiIncs[t]} onChange={e => setCapiIncs(p => ({ ...p, [t]: parseFloat(e.target.value) || 0 }))}
-                    className="w-12 bg-[#0F172A] rounded-[3px] text-[11px] font-bold font-mono p-0.5 text-center" style={{ border: `1px solid ${cfg.c}55`, color: cfg.c }} />%
-                </div>)}
-              <button onClick={() => setSoldUnits(new Set())} className="bg-[#334155] border-none rounded py-1 px-2.5 text-[9px] text-[#94A3B8] cursor-pointer ml-auto">Reset</button>
+              {Object.entries(POOL_CFG).map(([t, cfg]) => {
+                const tipId = SUBTYPE_TO_TIP.ATK[t]; const N = incN[tipId] || 999;
+                return <div key={t} className="flex items-center gap-1.5 text-[10px]">
+                  <div className="w-2 h-2 rounded-sm" style={{ background: cfg.c }} />
+                  <span className="text-[#CBD5E1]">{cfg.l}</span>
+                  <span className="px-1.5 py-0.5 rounded text-[10px] font-bold font-mono" style={{ background: `${cfg.c}22`, color: cfg.c, border: `1px solid ${cfg.c}44` }}>
+                    c/{N >= 999 ? '∞' : N}v +0.5%
+                  </span>
+                </div>;
+              })}
+              <div className="ml-auto text-[8px] text-[#475569]">(editar en Jalon+Gantt)</div>
+              <button onClick={() => setSoldUnits(new Set())} className="bg-[#334155] border-none rounded py-1 px-2.5 text-[9px] text-[#94A3B8] cursor-pointer">Reset</button>
             </div>
           </div>
           {ATK_POOLS.map((pool, pi) => {
@@ -538,13 +608,18 @@ const Simulator = forwardRef(function Simulator({ allTyps, atkUnits, ptkUnits, f
           </div>
           <div className="bg-[#1E293B] rounded-lg p-2.5 mb-2.5">
             <div className="flex gap-3 flex-wrap items-center">
-              {Object.entries(PTK_POOL).map(([t, cfg]) =>
-                <div key={t} className="flex items-center gap-1 text-[10px]">
-                  <div className="w-2 h-2 rounded-sm" style={{ background: cfg.c }} /><span className="text-[#CBD5E1]">{cfg.l}</span>
-                  <input type="number" min="0" max="5" step="0.1" value={ptkIncs[t]} onChange={e => setPtkIncs(p => ({ ...p, [t]: parseFloat(e.target.value) || 0 }))}
-                    className="w-12 bg-[#0F172A] rounded-[3px] text-[11px] font-bold font-mono p-0.5 text-center" style={{ border: `1px solid ${cfg.c}55`, color: cfg.c }} />%
-                </div>)}
-              <button onClick={() => setSoldPtk(new Set())} className="bg-[#334155] border-none rounded py-1 px-2.5 text-[9px] text-[#94A3B8] cursor-pointer ml-auto">Reset</button>
+              {Object.entries(PTK_POOL).map(([t, cfg]) => {
+                const tipId = SUBTYPE_TO_TIP.PTK[t]; const N = incN[tipId] || 999;
+                return <div key={t} className="flex items-center gap-1.5 text-[10px]">
+                  <div className="w-2 h-2 rounded-sm" style={{ background: cfg.c }} />
+                  <span className="text-[#CBD5E1]">{cfg.l}</span>
+                  <span className="px-1.5 py-0.5 rounded text-[10px] font-bold font-mono" style={{ background: `${cfg.c}22`, color: cfg.c, border: `1px solid ${cfg.c}44` }}>
+                    c/{N >= 999 ? '∞' : N}v +0.5%
+                  </span>
+                </div>;
+              })}
+              <div className="ml-auto text-[8px] text-[#475569]">(editar en Jalon+Gantt)</div>
+              <button onClick={() => setSoldPtk(new Set())} className="bg-[#334155] border-none rounded py-1 px-2.5 text-[9px] text-[#94A3B8] cursor-pointer">Reset</button>
             </div>
           </div>
           {PTK_POOLS.map((pool, pi) => {
@@ -691,7 +766,14 @@ const Simulator = forwardRef(function Simulator({ allTyps, atkUnits, ptkUnits, f
 
       {/* ═══ INPUTS MERCADO ═══ */}
       {tab === 'mercado' && <>
-        <p className="text-[11px] text-[#64748B] mb-3">Datos del Estudio de Mercado + costo financiero.{!edmOn && ' (EDM desactivado — solo se muestran inputs financieros)'}</p>
+        <div className="bg-[#1E293B] rounded-lg p-3 mb-3 flex justify-between items-center">
+          <p className="text-[11px] text-[#64748B] m-0">Datos del Estudio de Mercado + costo financiero.{!edmOn && ' (EDM desactivado)'}</p>
+          <div className="text-[10px] text-[#94A3B8]">
+            Ultima actualizacion: <span className="font-bold" style={{ color: edmMeta?.lastUpdated ? GREEN : '#475569' }}>
+              {edmMeta?.lastUpdated ? `${new Date(edmMeta.lastUpdated).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' })} por ${edmMeta.updatedBy || '—'}` : 'sin registro'}
+            </span>
+          </div>
+        </div>
         <div className="grid grid-cols-2 gap-3.5 mb-3.5">
           {edmOn && <div className="bg-[#1E293B] rounded-[10px] p-3.5">
             <div className="text-[13px] font-bold text-[#3B82F6] mb-2.5">COMPETENCIA $/m2 (del EDM)</div>
@@ -780,135 +862,6 @@ const Simulator = forwardRef(function Simulator({ allTyps, atkUnits, ptkUnits, f
         </div>
       </>}
 
-      {/* ═══ HISTORICO ═══ */}
-      {tab === 'historico' && <>
-        <div className="bg-[#1E293B] rounded-xl p-4 mb-4">
-          <div className="text-sm font-bold mb-1" style={{ color: GOLD }}>NARRATIVA PUBLICADA</div>
-          <div className="text-[10px] text-[#64748B] mb-3">Precio Desde, Enganche % y MSI son inputs. Enganche $ y Mensualidad se calculan.</div>
-          {[{ proj: 'atk', label: 'ATIKO', color: ATK }, { proj: 'ptk', label: 'PORTIKO', color: PTK }].map(({ proj, label, color }) => {
-            const d = pubPricing[proj];
-            return <div key={proj} className="mb-4">
-              <div className="rounded-t-lg py-1.5 px-3 flex justify-between items-center" style={{ background: color }}>
-                <span className="text-white font-bold text-[13px]">{label}</span>
-                <span className="text-white/60 text-[10px]">Amarillo = input · Gris = calculado</span>
-              </div>
-              <div className="bg-[#0F172A] rounded-b-lg p-2.5 overflow-x-auto">
-                <table className="w-full border-collapse text-[9px]" style={{ minWidth: 1100 }}>
-                  <thead><tr>
-                    <th className="text-left py-1 px-1.5 text-[#64748B] min-w-[140px] font-semibold">Metrica</th>
-                    {MONTHS.map((m, i) => <th key={i} className="text-center py-[3px] px-0.5 text-[#64748B] font-semibold min-w-[86px]">{m}</th>)}
-                  </tr></thead>
-                  <tbody>
-                    {/* Precio Desde */}
-                    <tr style={{ background: '#1E293B22' }}>
-                      <td className="py-1 px-1.5 font-bold text-[10px]" style={{ color: GOLD }}>Precio Desde</td>
-                      {MONTHS.map((_, mi) => {
-                        const v = d.precioDesde[mi];
-                        return <td key={mi} className="p-0.5">
-                          <input type="number" value={v || ''} placeholder="—" onChange={e => setPub(proj, 'precioDesde', mi, e.target.value)}
-                            className="w-full bg-[#0F172A] rounded text-xs font-bold font-mono py-1.5 px-1 text-right" style={{ border: `1px solid ${v ? GOLD + '55' : '#33415566'}`, color: v ? GOLD : '#475569', boxSizing: 'border-box' }} />
-                          {v != null && <div className="text-[8px] text-center text-[#94A3B8] mt-0.5">{fmtF(v)}</div>}
-                        </td>;
-                      })}
-                    </tr>
-                    {/* Enganche % */}
-                    <tr>
-                      <td className="py-1 px-1.5 font-semibold text-[10px] text-[#60A5FA]">Enganche %</td>
-                      {MONTHS.map((_, mi) => {
-                        const v = d.enganchePct[mi];
-                        return <td key={mi} className="p-0.5">
-                          <input type="number" min="5" max="50" step="1" value={v || ''} placeholder="—" onChange={e => setPub(proj, 'enganchePct', mi, e.target.value)}
-                            className="w-full bg-[#0F172A] rounded text-xs font-bold font-mono py-1.5 px-1 text-right" style={{ border: `1px solid ${v ? '#60A5FA55' : '#33415566'}`, color: v ? '#60A5FA' : '#475569', boxSizing: 'border-box' }} />
-                        </td>;
-                      })}
-                    </tr>
-                    {/* Enganche $ calc */}
-                    <tr style={{ background: '#1E293B22' }}>
-                      <td className="py-1 px-1.5 font-semibold text-[10px] text-[#94A3B8]">Enganche $</td>
-                      {MONTHS.map((_, mi) => {
-                        const precio = d.precioDesde[mi], pct = d.enganchePct[mi];
-                        const eng = precio && pct ? Math.round(precio * pct / 100) : null;
-                        return <td key={mi} className="py-1.5 px-1 text-center font-mono text-[11px] font-semibold" style={{ color: eng ? '#CBD5E1' : '#475569' }}>{eng ? fmtF(eng) : '—'}</td>;
-                      })}
-                    </tr>
-                    {/* MSI */}
-                    <tr>
-                      <td className="py-1 px-1.5 font-semibold text-[10px] text-[#A78BFA]">MSI</td>
-                      {MONTHS.map((_, mi) => {
-                        const v = d.msi[mi];
-                        return <td key={mi} className="p-0.5">
-                          <input type="number" min="1" max="120" step="1" value={v || ''} placeholder="—" onChange={e => setPub(proj, 'msi', mi, e.target.value)}
-                            className="w-full bg-[#0F172A] rounded text-xs font-bold font-mono py-1.5 px-1 text-right" style={{ border: `1px solid ${v ? '#A78BFA55' : '#33415566'}`, color: v ? '#A78BFA' : '#475569', boxSizing: 'border-box' }} />
-                        </td>;
-                      })}
-                    </tr>
-                    {/* Mensualidad calc */}
-                    <tr style={{ background: '#1E293B22' }}>
-                      <td className="py-1 px-1.5 font-semibold text-[10px] text-[#94A3B8]">Mensualidad Desde</td>
-                      {MONTHS.map((_, mi) => {
-                        const precio = d.precioDesde[mi], pct = d.enganchePct[mi], msi = d.msi[mi];
-                        const eng = precio && pct ? precio * pct / 100 : null;
-                        const mensu = eng != null && msi && msi > 0 ? Math.round((precio - eng) / msi) : null;
-                        return <td key={mi} className="py-1.5 px-1 text-center font-mono text-[11px] font-semibold" style={{ color: mensu ? GREEN : '#475569' }}>{mensu ? fmtF(mensu) : '—'}</td>;
-                      })}
-                    </tr>
-                    {/* Precio Hasta */}
-                    <tr>
-                      <td className="py-1 px-1.5 font-semibold text-[10px] text-[#64748B]">Precio Hasta</td>
-                      {MONTHS.map((_, mi) => {
-                        const v = d.precioHasta[mi];
-                        return <td key={mi} className="p-0.5">
-                          <input type="number" value={v || ''} placeholder="—" onChange={e => setPub(proj, 'precioHasta', mi, e.target.value)}
-                            className="w-full bg-[#0F172A] rounded text-xs font-semibold font-mono py-1.5 px-1 text-right" style={{ border: `1px solid ${v ? '#47556966' : '#33415566'}`, color: v ? '#94A3B8' : '#475569', boxSizing: 'border-box' }} />
-                        </td>;
-                      })}
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>;
-          })}
-        </div>
-
-        {/* Detail tables */}
-        <div className="text-[13px] font-bold text-[#CBD5E1] mb-2.5">DETALLE POR TIPOLOGIA — Calculado desde Jalon + Gantt</div>
-        {['ÁTIKO', 'PÓRTIKO'].map(proj => {
-          const prods = typs.filter(p => p.proj === proj); const color = proj === 'ÁTIKO' ? ATK : PTK;
-          return <div key={proj} className="mb-3.5">
-            <div className="rounded-t-lg py-1.5 px-3" style={{ background: color }}><span className="text-white font-bold text-[13px]">{proj}</span></div>
-            <div className="bg-[#1E293B] p-2.5 rounded-b-lg overflow-x-auto">
-              <table className="w-full border-collapse text-[10px]">
-                <thead><tr className="border-b border-[#334155]">
-                  {['Tipologia', 'm2', 'Uds', 'Disp/Bloq', 'Base Desde', 'Post-Jalon', 'Ultima', '$/m2', 'Jalon', 'Inc/Vta', 'Revenue'].map((h, i) =>
-                    <th key={i} className="py-1.5 px-[5px] text-[#64748B] font-semibold whitespace-nowrap" style={{ textAlign: i < 4 ? 'left' : 'right' }}>{h}</th>)}
-                </tr></thead>
-                <tbody>
-                  {prods.map((t, i) => <tr key={t.id} style={{ borderBottom: '1px solid #1E293B', background: i % 2 === 0 ? '#0F172A' : 'transparent' }}>
-                    <td className="py-1.5 px-[5px] font-bold" style={{ color }}>{t.label}</td>
-                    <td className="py-1.5 px-[5px] text-[#94A3B8]">{t.m2}</td>
-                    <td className="py-1.5 px-[5px] text-[#CBD5E1] font-semibold">{t.uds}</td>
-                    <td className="py-1.5 px-[5px]"><span style={{ color: GREEN }}>{t.disp}</span><span className="text-[#475569]">/</span><span className="text-[#94A3B8]">{t.bloq}</span></td>
-                    <td className="py-1.5 px-[5px] text-right font-mono text-[#64748B]">{fmtF(t.baseMin)}</td>
-                    <td className="py-1.5 px-[5px] text-right font-mono font-bold" style={{ color: GOLD }}>{fmtF(t.nMin)}</td>
-                    <td className="py-1.5 px-[5px] text-right font-mono font-semibold text-[#60A5FA]">{fmtF(t.lastP)}</td>
-                    <td className="py-1.5 px-[5px] text-right font-mono text-[#CBD5E1]">${t.pm2Min.toLocaleString()}</td>
-                    <td className="py-1.5 px-[5px] text-right font-mono" style={{ color: t.j > 0 ? color : '#475569' }}>{t.j > 0 ? `+${t.j}%` : '—'}</td>
-                    <td className="py-1.5 px-[5px] text-right font-mono" style={{ color: t.iv > 0 ? '#60A5FA' : '#475569' }}>{t.iv > 0 ? `${t.iv}%` : '—'}</td>
-                    <td className="py-1.5 px-[5px] text-right font-mono font-bold" style={{ color: GREEN }}>{fmtM(t.fRev)}</td>
-                  </tr>)}
-                  <tr className="border-t-2 border-[#334155] bg-[#1E293B]">
-                    <td className="py-1.5 px-[5px] font-bold text-[#CBD5E1]">TOTAL</td>
-                    <td colSpan={2} className="py-1.5 px-[5px] font-semibold text-[#94A3B8]">{prods.reduce((a, t) => a + t.uds, 0)} uds</td>
-                    <td className="py-1.5 px-[5px]"><span style={{ color: GREEN }}>{prods.reduce((a, t) => a + t.disp, 0)}</span>/<span className="text-[#94A3B8]">{prods.reduce((a, t) => a + t.bloq, 0)}</span></td>
-                    <td colSpan={6}></td>
-                    <td className="py-1.5 px-[5px] text-right font-mono font-bold text-[13px]" style={{ color: GOLD }}>{fmtM(prods.reduce((a, t) => a + t.fRev, 0))}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>;
-        })}
-      </>}
     </div>
   );
 });

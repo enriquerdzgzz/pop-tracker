@@ -1,24 +1,15 @@
 'use client';
 import { useState, useEffect, useMemo } from 'react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import { TIP_INFO, DASH_PATTERNS } from '@/lib/typology-mapping';
 
 const GOLD = '#F59E0B';
 const GREEN = '#10B981';
 const RED = '#EF4444';
 
-const TYPS = {
-  'atk-os': { label: 'ATK Open Space', short: 'ATK OS', color: '#EF4444', proyecto: 'ATK' },
-  'atk-1r': { label: 'ATK 1R+1B', short: 'ATK 1R', color: '#F97316', proyecto: 'ATK' },
-  'atk-2r': { label: 'ATK 2R+2B', short: 'ATK 2R', color: '#B91C1C', proyecto: 'ATK' },
-  'ptk-a': { label: 'PTK Loft/OS', short: 'PTK OS', color: '#A78BFA', proyecto: 'PTK' },
-  'ptk-b': { label: 'PTK 1R+1B', short: 'PTK 1R', color: '#8B5CF6', proyecto: 'PTK' },
-  'ptk-d': { label: 'PTK 2R+1B', short: 'PTK 2R1B', color: '#7C3AED', proyecto: 'PTK' },
-  'ptk-c': { label: 'PTK 2R+2B', short: 'PTK 2R2B', color: '#6D28D9', proyecto: 'PTK' },
-};
+const ALL_IDS = Object.keys(TIP_INFO);
 
-const ALL_IDS = Object.keys(TYPS);
-
-function fmtPm2(n) { return n ? `$${Math.round(n).toLocaleString()}/m²` : '—'; }
+function fmtPm2(n) { return n ? `$${Math.round(n).toLocaleString()}/m2` : '—'; }
 
 function formatDate(ts) {
   const d = new Date(ts);
@@ -33,10 +24,22 @@ function CustomTooltip({ active, payload, label }) {
       <div style={{ fontWeight: 700, color: '#94A3B8', marginBottom: 6, fontSize: 10 }}>{label}</div>
       {payload.map((p, i) => (
         <div key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: 16, marginBottom: 2 }}>
-          <span style={{ color: p.color, fontWeight: 600 }}>{TYPS[p.dataKey]?.short || p.dataKey.toUpperCase()}</span>
+          <span style={{ color: p.color, fontWeight: 600 }}>{TIP_INFO[p.dataKey]?.short || p.dataKey.toUpperCase()}</span>
           <span style={{ color: '#E2E8F0', fontFamily: "'JetBrains Mono', monospace" }}>{fmtPm2(p.value)}</span>
         </div>
       ))}
+    </div>
+  );
+}
+
+function LegendLine({ color, dash, label }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10 }}>
+      <svg width={24} height={10}>
+        <line x1={0} y1={5} x2={24} y2={5} stroke={color} strokeWidth={2}
+          strokeDasharray={dash || undefined} />
+      </svg>
+      <span style={{ color: '#94A3B8', fontWeight: 600 }}>{label}</span>
     </div>
   );
 }
@@ -68,14 +71,13 @@ export default function EvolucionTab() {
     if (vista === 'consolidado') return [];
     return ALL_IDS.filter(id => {
       if (proyecto === 'ambos') return true;
-      return TYPS[id].proyecto === proyecto.toUpperCase();
+      return TIP_INFO[id].proyecto === proyecto.toUpperCase();
     });
   }, [vista, proyecto]);
 
   const chartData = useMemo(() => {
     return filtered.map(entry => {
       const row = { name: formatDate(entry.timestamp) };
-
       if (vista === 'granular') {
         visibleIds.forEach(id => { row[id] = entry.prices[id]; });
       } else {
@@ -112,20 +114,14 @@ export default function EvolucionTab() {
 
   const lastChanges = useMemo(() => {
     const last5 = history.slice(-5).reverse();
-    return last5.map((entry, i) => {
-      const prev = history[history.length - 1 - i - 1 + (history.length - last5.length)];
+    return last5.map(entry => {
       const idx = history.indexOf(entry);
       const prevEntry = idx > 0 ? history[idx - 1] : null;
       const diffs = [];
       if (prevEntry) {
         ALL_IDS.forEach(id => {
           if (entry.prices[id] && prevEntry.prices[id] && entry.prices[id] !== prevEntry.prices[id]) {
-            diffs.push({
-              id,
-              from: prevEntry.prices[id],
-              to: entry.prices[id],
-              change: entry.prices[id] - prevEntry.prices[id],
-            });
+            diffs.push({ id, from: prevEntry.prices[id], to: entry.prices[id], change: entry.prices[id] - prevEntry.prices[id] });
           }
         });
       }
@@ -161,8 +157,9 @@ export default function EvolucionTab() {
     );
   }
 
-  const yMin = Math.min(...chartData.flatMap(d => Object.entries(d).filter(([k]) => k !== 'name').map(([, v]) => v).filter(Boolean))) - 2000;
-  const yMax = Math.max(...chartData.flatMap(d => Object.entries(d).filter(([k]) => k !== 'name').map(([, v]) => v).filter(Boolean))) + 2000;
+  const vals = chartData.flatMap(d => Object.entries(d).filter(([k]) => k !== 'name').map(([, v]) => v).filter(Boolean));
+  const yMin = vals.length ? Math.min(...vals) - 2000 : 0;
+  const yMax = vals.length ? Math.max(...vals) + 2000 : 150000;
 
   return (
     <div style={{ maxWidth: 1400, margin: '0 auto' }}>
@@ -171,18 +168,14 @@ export default function EvolucionTab() {
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
           <div>
             <div style={{ fontSize: 14, fontWeight: 700, color: GOLD }}>EVOLUCION DE PRECIOS</div>
-            <div style={{ fontSize: 10, color: '#64748B' }}>{history.length} registros · $/m² por tipologia</div>
+            <div style={{ fontSize: 10, color: '#64748B' }}>{history.length} registros · $/m2 por tipologia</div>
           </div>
-
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-            {/* Vista toggle */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
               <span style={{ fontSize: 9, color: '#64748B', fontWeight: 600, marginRight: 2 }}>VISTA:</span>
               <button onClick={() => setVista('granular')} style={btnStyle(vista === 'granular')}>Granular</button>
               <button onClick={() => setVista('consolidado')} style={btnStyle(vista === 'consolidado')}>Consolidado</button>
             </div>
-
-            {/* Proyecto toggle */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
               <span style={{ fontSize: 9, color: '#64748B', fontWeight: 600, marginRight: 2 }}>PROYECTO:</span>
               {['ambos', 'atk', 'ptk'].map(p => (
@@ -191,8 +184,6 @@ export default function EvolucionTab() {
                 </button>
               ))}
             </div>
-
-            {/* Periodo toggle */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
               <span style={{ fontSize: 9, color: '#64748B', fontWeight: 600, marginRight: 2 }}>PERIODO:</span>
               {['3m', '6m', '12m', 'todo'].map(p => (
@@ -211,18 +202,20 @@ export default function EvolucionTab() {
           <LineChart data={chartData} margin={{ top: 10, right: 20, left: 10, bottom: 5 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
             <XAxis dataKey="name" tick={{ fill: '#94A3B8', fontSize: 10 }} stroke="#475569" />
-            <YAxis
-              tick={{ fill: '#94A3B8', fontSize: 10 }}
-              stroke="#475569"
-              domain={[yMin, yMax]}
-              tickFormatter={v => `$${(v / 1000).toFixed(0)}K`}
-            />
+            <YAxis tick={{ fill: '#94A3B8', fontSize: 10 }} stroke="#475569" domain={[yMin, yMax]}
+              tickFormatter={v => `$${(v / 1000).toFixed(0)}K`} />
             <Tooltip content={<CustomTooltip />} />
             {vista === 'granular' ? (
-              visibleIds.map(id => (
-                <Line key={id} type="monotone" dataKey={id} stroke={TYPS[id].color}
-                  strokeWidth={2} dot={{ r: 4, fill: TYPS[id].color }} activeDot={{ r: 6 }} />
-              ))
+              visibleIds.map(id => {
+                const info = TIP_INFO[id];
+                const dash = DASH_PATTERNS[info.dashType];
+                return (
+                  <Line key={id} type="monotone" dataKey={id}
+                    stroke={info.color} strokeWidth={2}
+                    strokeDasharray={dash || undefined}
+                    dot={{ r: 3, fill: info.color }} activeDot={{ r: 5 }} />
+                );
+              })
             ) : (
               <>
                 {proyecto !== 'ptk' && <Line type="monotone" dataKey="atk" stroke="#DC2626" strokeWidth={3} dot={{ r: 5, fill: '#DC2626' }} activeDot={{ r: 7 }} />}
@@ -232,29 +225,17 @@ export default function EvolucionTab() {
           </LineChart>
         </ResponsiveContainer>
 
-        {/* Legend */}
-        <div style={{ display: 'flex', justifyContent: 'center', gap: 12, flexWrap: 'wrap', padding: '8px 0 4px', borderTop: '1px solid #334155' }}>
+        {/* Legend with mini-lines */}
+        <div style={{ display: 'flex', justifyContent: 'center', gap: 14, flexWrap: 'wrap', padding: '8px 0 4px', borderTop: '1px solid #334155' }}>
           {vista === 'granular' ? (
-            visibleIds.map(id => (
-              <div key={id} style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 10 }}>
-                <div style={{ width: 10, height: 10, borderRadius: '50%', background: TYPS[id].color }} />
-                <span style={{ color: '#94A3B8', fontWeight: 600 }}>{TYPS[id].short}</span>
-              </div>
-            ))
+            visibleIds.map(id => {
+              const info = TIP_INFO[id];
+              return <LegendLine key={id} color={info.color} dash={DASH_PATTERNS[info.dashType]} label={info.short} />;
+            })
           ) : (
             <>
-              {proyecto !== 'ptk' && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 10 }}>
-                  <div style={{ width: 10, height: 10, borderRadius: '50%', background: '#DC2626' }} />
-                  <span style={{ color: '#94A3B8', fontWeight: 600 }}>ATIKO (promedio)</span>
-                </div>
-              )}
-              {proyecto !== 'atk' && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 10 }}>
-                  <div style={{ width: 10, height: 10, borderRadius: '50%', background: '#7C3AED' }} />
-                  <span style={{ color: '#94A3B8', fontWeight: 600 }}>PORTIKO (promedio)</span>
-                </div>
-              )}
+              {proyecto !== 'ptk' && <LegendLine color="#DC2626" dash="" label="ATIKO (promedio)" />}
+              {proyecto !== 'atk' && <LegendLine color="#7C3AED" dash="" label="PORTIKO (promedio)" />}
             </>
           )}
         </div>
@@ -262,15 +243,13 @@ export default function EvolucionTab() {
 
       {/* Trend indicators */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 8, marginBottom: 12 }}>
-        {ALL_IDS.filter(id => {
-          if (proyecto === 'ambos') return true;
-          return TYPS[id].proyecto === proyecto.toUpperCase();
-        }).map(id => {
+        {ALL_IDS.filter(id => proyecto === 'ambos' || TIP_INFO[id].proyecto === proyecto.toUpperCase()).map(id => {
+          const info = TIP_INFO[id];
           const latest = history.length > 0 ? history[history.length - 1].prices[id] : null;
           const trend = trends[id];
           return (
-            <div key={id} style={{ background: '#1E293B', borderRadius: 8, padding: '10px 12px', borderLeft: `3px solid ${TYPS[id].color}` }}>
-              <div style={{ fontSize: 9, color: '#64748B', fontWeight: 600, marginBottom: 2 }}>{TYPS[id].short}</div>
+            <div key={id} style={{ background: '#1E293B', borderRadius: 8, padding: '10px 12px', borderLeft: `3px solid ${info.color}` }}>
+              <div style={{ fontSize: 9, color: '#64748B', fontWeight: 600, marginBottom: 2 }}>{info.short}</div>
               <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
                 <span style={{ fontSize: 14, fontWeight: 700, color: '#E2E8F0', fontFamily: "'JetBrains Mono', monospace" }}>
                   {fmtPm2(latest)}
@@ -290,9 +269,8 @@ export default function EvolucionTab() {
       <div style={{ background: '#1E293B', borderRadius: 12, overflow: 'hidden' }}>
         <div style={{ padding: '12px 16px', borderBottom: '1px solid #334155' }}>
           <div style={{ fontSize: 12, fontWeight: 700, color: GOLD }}>ULTIMOS CAMBIOS</div>
-          <div style={{ fontSize: 9, color: '#64748B' }}>Historial de ajustes de precio/m²</div>
+          <div style={{ fontSize: 9, color: '#64748B' }}>Historial de ajustes de precio/m2</div>
         </div>
-
         {lastChanges.length === 0 ? (
           <div style={{ padding: 20, textAlign: 'center', fontSize: 11, color: '#64748B' }}>Sin cambios registrados</div>
         ) : (
@@ -311,22 +289,18 @@ export default function EvolucionTab() {
               </div>
               {entry.diffs.length > 0 && (
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  {entry.diffs.map((d, di) => (
-                    <span key={di} style={{
-                      fontSize: 9, background: '#0F172A', borderRadius: 4, padding: '2px 6px',
-                      fontFamily: "'JetBrains Mono', monospace",
-                    }}>
-                      <span style={{ color: TYPS[d.id]?.color || '#94A3B8' }}>{TYPS[d.id]?.short || d.id}</span>
-                      {' '}
-                      <span style={{ color: RED }}>{fmtPm2(d.from)}</span>
-                      <span style={{ color: '#475569' }}> → </span>
-                      <span style={{ color: GREEN, fontWeight: 700 }}>{fmtPm2(d.to)}</span>
-                      {' '}
-                      <span style={{ color: d.change > 0 ? GREEN : RED }}>
-                        ({d.change > 0 ? '+' : ''}{fmtPm2(d.change).replace('/m²', '')})
+                  {entry.diffs.map((d, di) => {
+                    const info = TIP_INFO[d.id];
+                    return (
+                      <span key={di} style={{ fontSize: 9, background: '#0F172A', borderRadius: 4, padding: '2px 6px', fontFamily: "'JetBrains Mono', monospace" }}>
+                        <span style={{ color: info?.color || '#94A3B8' }}>{info?.short || d.id}</span>
+                        {' '}
+                        <span style={{ color: RED }}>{fmtPm2(d.from)}</span>
+                        <span style={{ color: '#475569' }}> → </span>
+                        <span style={{ color: GREEN, fontWeight: 700 }}>{fmtPm2(d.to)}</span>
                       </span>
-                    </span>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

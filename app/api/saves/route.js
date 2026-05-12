@@ -4,6 +4,7 @@ import { join } from 'path';
 
 const SAVES_PATH = join(process.cwd(), 'data', 'saves.json');
 const HISTORY_PATH = join(process.cwd(), 'data', 'price-history.json');
+const EDM_META_PATH = join(process.cwd(), 'data', 'edm-metadata.json');
 
 function readSaves() {
   try {
@@ -30,7 +31,7 @@ export async function POST(request) {
     return Response.json({ error: true, message: 'Solo admin puede guardar' }, { status: 403 });
   }
 
-  const { author, description, snapshot } = await request.json();
+  const { author, description, snapshot, type } = await request.json();
 
   if (!author || !description || !snapshot) {
     return Response.json({ error: true, message: 'Faltan campos' }, { status: 400 });
@@ -43,6 +44,7 @@ export async function POST(request) {
     author,
     description,
     snapshot,
+    ...(type && { type }),
   };
 
   const data = readSaves();
@@ -63,10 +65,21 @@ export async function POST(request) {
     } catch { /* best-effort */ }
   }
 
+  // Update edm-metadata.json with save timestamp
+  try {
+    writeFileSync(EDM_META_PATH, JSON.stringify({
+      lastUpdated: save.timestamp,
+      updatedBy: author,
+    }, null, 2));
+  } catch { /* best-effort */ }
+
   // Try to commit to git
   try {
     const { execSync } = await import('child_process');
-    execSync(`cd "${process.cwd()}" && git add data/saves.json data/price-history.json && git commit -m "save: ${description.slice(0, 50)} — ${author}"`, {
+    const commitMsg = type === 'acuerdo_consolidado'
+      ? `acuerdo: ${description.slice(0, 50)} — ${author}`
+      : `save: ${description.slice(0, 50)} — ${author}`;
+    execSync(`cd "${process.cwd()}" && git add data/saves.json data/price-history.json data/edm-metadata.json && git commit -m "${commitMsg}"`, {
       timeout: 10000,
       stdio: 'pipe',
     });
