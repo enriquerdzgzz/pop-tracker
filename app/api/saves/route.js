@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 
 const SAVES_PATH = join(process.cwd(), 'data', 'saves.json');
+const HISTORY_PATH = join(process.cwd(), 'data', 'price-history.json');
 
 function readSaves() {
   try {
@@ -48,10 +49,24 @@ export async function POST(request) {
   data.saves.push(save);
   writeSaves(data);
 
+  // Append to price-history if snapshot has priceSnapshot
+  if (snapshot.priceSnapshot) {
+    try {
+      let histData;
+      try { histData = JSON.parse(readFileSync(HISTORY_PATH, 'utf-8')); } catch { histData = { entries: [] }; }
+      histData.entries.push({
+        timestamp: save.timestamp,
+        source: `save_${author.toLowerCase()}`,
+        prices: snapshot.priceSnapshot,
+      });
+      writeFileSync(HISTORY_PATH, JSON.stringify(histData, null, 2));
+    } catch { /* best-effort */ }
+  }
+
   // Try to commit to git
   try {
     const { execSync } = await import('child_process');
-    execSync(`cd "${process.cwd()}" && git add data/saves.json && git commit -m "save: ${description.slice(0, 50)} — ${author}"`, {
+    execSync(`cd "${process.cwd()}" && git add data/saves.json data/price-history.json && git commit -m "save: ${description.slice(0, 50)} — ${author}"`, {
       timeout: 10000,
       stdio: 'pipe',
     });

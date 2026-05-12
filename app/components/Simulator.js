@@ -58,6 +58,12 @@ const Simulator = forwardRef(function Simulator({ allTyps, atkUnits, ptkUnits, f
       jalones, incVtas, capiIncs, ptkIncs, pubPricing, mkt, plInputs,
       soldUnitsAtk: [...soldUnits],
       soldUnitsPtk: [...soldPtk],
+      priceSnapshot: Object.fromEntries(allTyps.map(t => {
+        const j = jalones[t.id] / 100;
+        const nMin = Math.round(t.baseMin * (1 + j));
+        const nMax = Math.round(t.baseMax * (1 + j));
+        return [t.id, Math.round(((nMin / t.m2) + (nMax / t.m2)) / 2)];
+      })),
     }),
   }));
   const setPl = (f, v) => { const n = parseFloat(v); setPlInputs(p => ({ ...p, [f]: isNaN(n) ? v : n })); };

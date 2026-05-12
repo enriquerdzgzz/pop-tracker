@@ -5,6 +5,7 @@ import LoginScreen from './components/LoginScreen';
 import Simulator from './components/Simulator';
 import NarrativaControl from './components/NarrativaControl';
 import HistorialTab from './components/HistorialTab';
+import EvolucionTab from './components/EvolucionTab';
 import { buildAllTyps, buildUnits, buildNarrativaData } from '@/lib/transform';
 
 const GOLD = '#F59E0B';
@@ -18,6 +19,7 @@ const TABS = [
   { id: 'pnl', label: 'P&L + Cobranza', color: GREEN },
   { id: 'mercado', label: 'Inputs Mercado', color: '#3B82F6' },
   { id: 'historico', label: 'Historico', color: '#64748B' },
+  { id: 'evolucion', label: 'Evolucion Precios', color: '#06B6D4' },
   { id: 'narrativa', label: 'Narrativa Control', color: '#F97316' },
   { id: 'historial', label: 'Historial', color: '#A78BFA' },
 ];
@@ -244,6 +246,9 @@ export default function Home() {
             {isSimTab && allTyps && atkUnits && ptkUnits && (
               <Simulator key={simKey} ref={simRef} allTyps={allTyps} atkUnits={atkUnits} ptkUnits={ptkUnits}
                 forcedTab={activeTab} edmOn={edmOn} readOnly={role === 'viewer'} initialState={initialState} />
+            )}
+            {activeTab === 'evolucion' && (
+              <EvolucionTab />
             )}
             {activeTab === 'narrativa' && narrData && (
               <NarrativaControl key={`narr-${simKey}`} ref={narrRef} data={narrData} edmOn={edmOn} initialState={initialState} />

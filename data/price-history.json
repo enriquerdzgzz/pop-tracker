@@ -1,0 +1,56 @@
+{
+  "entries": [
+    {
+      "timestamp": "2026-02-01T12:00:00.000Z",
+      "source": "historico_publicado",
+      "prices": {
+        "atk-os": 103041,
+        "atk-1r": 98560,
+        "atk-2r": 82620,
+        "ptk-a": 105540,
+        "ptk-b": 94820,
+        "ptk-d": 86100,
+        "ptk-c": 85810
+      }
+    },
+    {
+      "timestamp": "2026-03-01T12:00:00.000Z",
+      "source": "historico_publicado",
+      "prices": {
+        "atk-os": 105200,
+        "atk-1r": 99100,
+        "atk-2r": 83200,
+        "ptk-a": 105540,
+        "ptk-b": 94820,
+        "ptk-d": 86100,
+        "ptk-c": 85810
+      }
+    },
+    {
+      "timestamp": "2026-04-01T12:00:00.000Z",
+      "source": "historico_publicado",
+      "prices": {
+        "atk-os": 107500,
+        "atk-1r": 99800,
+        "atk-2r": 83900,
+        "ptk-a": 105700,
+        "ptk-b": 95000,
+        "ptk-d": 86200,
+        "ptk-c": 85900
+      }
+    },
+    {
+      "timestamp": "2026-05-01T12:00:00.000Z",
+      "source": "historico_publicado",
+      "prices": {
+        "atk-os": 108132,
+        "atk-1r": 100500,
+        "atk-2r": 84500,
+        "ptk-a": 105537,
+        "ptk-b": 95200,
+        "ptk-d": 86300,
+        "ptk-c": 86000
+      }
+    }
+  ]
+}
